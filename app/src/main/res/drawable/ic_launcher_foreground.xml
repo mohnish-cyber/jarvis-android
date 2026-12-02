@@ -1,0 +1,47 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Outer Electric Blue HUD Ring -->
+    <path
+        android:fillColor="#00000000"
+        android:strokeColor="#00A8FF"
+        android:strokeWidth="2.8"
+        android:pathData="M54,20A34,34 0 1,1 53.99,20z" />
+    <!-- Segmented Cyan Inner Arcs -->
+    <path
+        android:fillColor="#00000000"
+        android:strokeColor="#00F0FF"
+        android:strokeWidth="3.5"
+        android:strokeLineCap="round"
+        android:pathData="M54,28 A26,26 0 0,1 78,46" />
+    <path
+        android:fillColor="#00000000"
+        android:strokeColor="#00F0FF"
+        android:strokeWidth="3.5"
+        android:strokeLineCap="round"
+        android:pathData="M78,62 A26,26 0 0,1 54,80" />
+    <path
+        android:fillColor="#00000000"
+        android:strokeColor="#00F0FF"
+        android:strokeWidth="3.5"
+        android:strokeLineCap="round"
+        android:pathData="M42,77 A26,26 0 0,1 28,54" />
+    <path
+        android:fillColor="#00000000"
+        android:strokeColor="#00F0FF"
+        android:strokeWidth="3.5"
+        android:strokeLineCap="round"
+        android:pathData="M31,42 A26,26 0 0,1 46,29" />
+    <!-- Glowing AI Core Center -->
+    <path
+        android:fillColor="#1A00F0FF"
+        android:strokeColor="#00F0FF"
+        android:strokeWidth="2.2"
+        android:pathData="M54,39A15,15 0 1,1 53.99,39z" />
+    <path
+        android:fillColor="#00F0FF"
+        android:pathData="M54,46A8,8 0 1,1 53.99,46z" />
+</vector>

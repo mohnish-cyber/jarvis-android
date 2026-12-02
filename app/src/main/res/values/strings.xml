@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">JARVIS</string>
+    <string name="accessibility_service_label">JARVIS Assistant Automation</string>
+    <string name="accessibility_service_description">Enables JARVIS to read non-sensitive screen labels, execute user-confirmed device actions, and visibly record Watch Mode demonstrations. Passwords, OTPs, and banking screens are automatically excluded.</string>
+    <string name="notification_service_label">JARVIS Notification Reader</string>
+</resources>

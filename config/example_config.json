@@ -1,0 +1,51 @@
+{
+  "schemaVersion": 1,
+  "performanceProfile": "BALANCED",
+  "lowPerformanceMode": false,
+  "interfaceMode": "FULL_HUD",
+  "personality": "FORMAL_JARVIS",
+  "wakeWord": "Jarvis",
+  "language": "AUTO",
+  "sttEngine": "VOSK_OFFLINE",
+  "localOnlyMode": true,
+  "allowCloudFallback": false,
+  "preferOnlineForComplex": false,
+  "monthlySpendingLimitUsd": 0.0,
+  "biometricLockEnabled": false,
+  "privateConversationMode": false,
+  "proactiveAssistantOptIn": false,
+  "remoteServerEnabled": false,
+  "remoteServerPort": 8765,
+  "providers": [
+    {
+      "providerType": "LOCAL_MEDIAPIPE",
+      "enabled": true,
+      "modelName": "gemma3-1b-int4.task"
+    },
+    {
+      "providerType": "GOOGLE_GEMINI",
+      "enabled": false,
+      "baseUrl": "https://generativelanguage.googleapis.com/v1beta",
+      "modelName": "gemini-2.0-flash",
+      "note": "Enter your own API key inside the app; keys are stored in Android Keystore and never placed in config files."
+    },
+    {
+      "providerType": "GROQ",
+      "enabled": false,
+      "baseUrl": "https://api.groq.com/openai/v1",
+      "modelName": "llama-3.3-70b-versatile"
+    },
+    {
+      "providerType": "OPENROUTER",
+      "enabled": false,
+      "baseUrl": "https://openrouter.ai/api/v1",
+      "modelName": "meta-llama/llama-3.2-3b-instruct:free"
+    },
+    {
+      "providerType": "REMOTE_OLLAMA",
+      "enabled": false,
+      "baseUrl": "http://192.168.1.100:11434",
+      "modelName": "qwen2.5:3b"
+    }
+  ]
+}

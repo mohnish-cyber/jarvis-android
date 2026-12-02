@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <style name="Theme.JarvisHud" parent="Theme.AppCompat.DayNight.NoActionBar">
+        <item name="android:windowBackground">@color/jarvis_bg</item>
+        <item name="android:statusBarColor">@color/jarvis_bg</item>
+        <item name="android:navigationBarColor">@color/jarvis_bg</item>
+    </style>
+
+    <color name="jarvis_bg">#050810</color>
+    <color name="jarvis_navy">#0A1224</color>
+    <color name="jarvis_cyan">#00F0FF</color>
+    <color name="jarvis_electric_blue">#00A8FF</color>
+</resources>
