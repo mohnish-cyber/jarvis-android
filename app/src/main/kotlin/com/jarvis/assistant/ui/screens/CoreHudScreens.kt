@@ -369,24 +369,47 @@ fun MainHudScreen(
                         samples = voiceState.waveformSamples,
                         active = voiceState.isListening || assistantState == AssistantState.SPEAKING
                     )
+                    val lastMsg = messages.lastOrNull()
                     val transcriptText = voiceState.partialTranscript.ifBlank {
-                        messages.lastOrNull()?.content?.take(140) ?: "Tap the Arc Core to speak or enter a command below."
+                        lastMsg?.content ?: "Tap the Arc Core to speak or enter a command below."
                     }
-                    Text(transcriptText, fontSize = 12.sp, color = JarvisColors.TextSecondary, maxLines = 3)
+                    Text(
+                        text = transcriptText,
+                        fontSize = 13.sp,
+                        color = JarvisColors.TextPrimary,
+                        maxLines = 6,
+                        overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable { onNavigate(JarvisRoutes.TEXT_CHAT) }
+                            .padding(vertical = 4.dp)
+                    )
+                    if (lastMsg != null && lastMsg.content.length > 180) {
+                        Text(
+                            text = "Tap to read full response in Chat →",
+                            fontSize = 11.sp,
+                            color = JarvisColors.NeonCyan,
+                            modifier = Modifier.clickable { onNavigate(JarvisRoutes.TEXT_CHAT) }
+                        )
+                    }
                     Spacer(Modifier.height(8.dp))
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         Button(
                             onClick = { if (voiceState.isListening) viewModel.stopVoiceAndSpeech() else viewModel.startPushToTalk() },
-                            colors = ButtonDefaults.buttonColors(containerColor = JarvisColors.NeonCyan, contentColor = JarvisColors.DeepBlack)
+                            colors = ButtonDefaults.buttonColors(containerColor = JarvisColors.NeonCyan, contentColor = JarvisColors.DeepBlack),
+                            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp)
                         ) {
                             Icon(if (voiceState.isListening) Icons.Default.MicOff else Icons.Default.Mic, null, modifier = Modifier.size(16.dp))
                             Spacer(Modifier.width(6.dp))
-                            Text(if (voiceState.isListening) "Stop Mic" else "Push to Talk", fontWeight = FontWeight.Bold)
+                            Text(if (voiceState.isListening) "Stop Mic" else "Push to Talk", fontWeight = FontWeight.Bold, maxLines = 1)
                         }
-                        OutlinedButton(onClick = { onNavigate(JarvisRoutes.WATCH_MODE) }) {
+                        OutlinedButton(
+                            onClick = { onNavigate(JarvisRoutes.WATCH_MODE) },
+                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp)
+                        ) {
                             Icon(Icons.Default.FiberManualRecord, null, tint = JarvisColors.CrimsonDanger, modifier = Modifier.size(14.dp))
                             Spacer(Modifier.width(6.dp))
-                            Text("Watch Me")
+                            Text("Watch Me", maxLines = 1)
                         }
                     }
                 }
@@ -416,7 +439,7 @@ fun MainHudScreen(
                 OutlinedTextField(
                     value = quickCommand,
                     onValueChange = { quickCommand = it },
-                    placeholder = { Text("Command JARVIS (e.g. battery status, remember..., watch me)") },
+                    placeholder = { Text("Command JARVIS (e.g. battery, remember..., watch me)") },
                     modifier = Modifier.weight(1f),
                     singleLine = true
                 )
@@ -433,38 +456,39 @@ fun MainHudScreen(
                 }
             }
 
-            // Module Navigation Grid (All 20 Screens Accessible)
+            // Module Navigation Grid (Intrinsic rows — zero dead vertical space)
             Text("COMMAND MODULES", style = MaterialTheme.typography.labelMedium)
-            LazyVerticalGrid(
-                columns = GridCells.Fixed(4),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(330.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                userScrollEnabled = false
-            ) {
-                items(dockItems) { item ->
-                    Surface(
-                        shape = RoundedCornerShape(12.dp),
-                        color = JarvisColors.HudSurface,
-                        border = BorderStroke(1.dp, JarvisColors.BorderCyan),
-                        modifier = Modifier
-                            .height(74.dp)
-                            .clickable { onNavigate(item.route) }
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                dockItems.chunked(4).forEach { rowItems ->
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        Column(
-                            modifier = Modifier.padding(6.dp),
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                            verticalArrangement = Arrangement.Center
-                        ) {
-                            Icon(item.icon, contentDescription = item.label, tint = JarvisColors.NeonCyan, modifier = Modifier.size(22.dp))
-                            Spacer(Modifier.height(4.dp))
-                            Text(item.label, fontSize = 10.sp, maxLines = 1, color = JarvisColors.TextPrimary)
+                        rowItems.forEach { item ->
+                            Surface(
+                                shape = RoundedCornerShape(12.dp),
+                                color = JarvisColors.HudSurface,
+                                border = BorderStroke(1.dp, JarvisColors.BorderCyan),
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(68.dp)
+                                    .clickable { onNavigate(item.route) }
+                            ) {
+                                Column(
+                                    modifier = Modifier.padding(6.dp),
+                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                    verticalArrangement = Arrangement.Center
+                                ) {
+                                    Icon(item.icon, contentDescription = item.label, tint = JarvisColors.NeonCyan, modifier = Modifier.size(20.dp))
+                                    Spacer(Modifier.height(4.dp))
+                                    Text(item.label, fontSize = 10.sp, maxLines = 1, color = JarvisColors.TextPrimary)
+                                }
+                            }
                         }
                     }
                 }
             }
+            Spacer(Modifier.height(8.dp))
         }
     }
 }

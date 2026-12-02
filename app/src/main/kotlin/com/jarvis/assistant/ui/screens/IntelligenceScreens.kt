@@ -338,24 +338,48 @@ fun ApiProviderSettingsScreen(viewModel: JarvisViewModel, onBack: () -> Unit) {
 
             items(configs, key = { it.providerType.name }) { cfg ->
                 val isActive = settings.activeProvider == cfg.providerType
+                val (statusLabel, statusColor) = when {
+                    cfg.providerType.isLocal -> "LOCAL RUNTIME" to JarvisColors.SoftCyan
+                    cfg.connectionState == ProviderConnectionState.CONNECTED -> "CONNECTED ✓" to JarvisColors.EmeraldOk
+                    cfg.connectionState == ProviderConnectionState.CONFIGURED_UNTESTED -> "CONFIGURED (UNTESTED)" to JarvisColors.AmberWarn
+                    cfg.connectionState == ProviderConnectionState.ERROR -> "CONNECTION ERROR" to JarvisColors.CrimsonDanger
+                    else -> "NOT CONFIGURED" to JarvisColors.TextSecondary
+                }
                 HudCard(borderColor = if (isActive) JarvisColors.NeonCyan else JarvisColors.BorderCyan) {
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                         Text(cfg.providerType.displayName, fontWeight = FontWeight.Bold, color = JarvisColors.NeonCyan, modifier = Modifier.weight(1f))
                         OfflineOnlineBadge(isOffline = cfg.providerType.isLocal)
                     }
-                    Text("Model: ${cfg.modelName} • Key: ${if (cfg.hasApiKey) "Stored in Keystore ✓" else "Not set"}", fontSize = 12.sp)
+                    Spacer(Modifier.height(3.dp))
+                    Text("Status: $statusLabel • Enabled: ${if (cfg.enabled) "Yes" else "No"}", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = statusColor, fontFamily = FontFamily.Monospace)
+                    Text("Model: ${cfg.modelName} • Key: ${if (cfg.hasApiKey) "Stored in Keystore" else "Not set"}", fontSize = 12.sp)
                     Text("Usage: ${cfg.totalRequests} reqs / ${cfg.totalTokens} tokens • Spend cap: \$${String.format("%.2f", cfg.monthlySpendingLimitUsd)}", fontSize = 11.sp, color = JarvisColors.TextSecondary)
-                    cfg.lastError?.let { Text("Last error: $it", fontSize = 11.sp, color = JarvisColors.AmberWarn) }
+                    cfg.lastError?.let { Text("Notice: $it", fontSize = 11.sp, color = JarvisColors.AmberWarn) }
                     Spacer(Modifier.height(8.dp))
                     Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Button(onClick = { editingConfig = cfg }) { Text("Configure", fontSize = 12.sp) }
-                        OutlinedButton(onClick = { viewModel.testProviderConnection(cfg.providerType) }) { Text("Test", fontSize = 12.sp) }
+                        Button(
+                            onClick = { editingConfig = cfg },
+                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp)
+                        ) { Text("Config", fontSize = 11.sp, maxLines = 1) }
+                        if (!cfg.providerType.isLocal) {
+                            OutlinedButton(
+                                onClick = { viewModel.discoverProviderModels(cfg.providerType) },
+                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp)
+                            ) { Text("Discover", fontSize = 11.sp, maxLines = 1) }
+                        }
+                        OutlinedButton(
+                            onClick = { viewModel.testProviderConnection(cfg.providerType) },
+                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp)
+                        ) { Text("Test", fontSize = 11.sp, maxLines = 1) }
                         if (!isActive) {
-                            OutlinedButton(onClick = {
-                                viewModel.updateSettings { viewModel.container.preferences.setActiveProvider(cfg.providerType) }
-                            }) { Text("Set Active", fontSize = 12.sp) }
+                            OutlinedButton(
+                                onClick = {
+                                    viewModel.updateSettings { viewModel.container.preferences.setActiveProvider(cfg.providerType) }
+                                },
+                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp)
+                            ) { Text("Use", fontSize = 11.sp, maxLines = 1) }
                         } else {
-                            Text("ACTIVE ✓", color = JarvisColors.EmeraldOk, fontWeight = FontWeight.Bold, modifier = Modifier.align(Alignment.CenterVertically))
+                            Text("ACTIVE", color = JarvisColors.EmeraldOk, fontWeight = FontWeight.Bold, fontSize = 11.sp, modifier = Modifier.align(Alignment.CenterVertically))
                         }
                     }
                 }
@@ -364,6 +388,7 @@ fun ApiProviderSettingsScreen(viewModel: JarvisViewModel, onBack: () -> Unit) {
     }
 
     editingConfig?.let { cfg ->
+        val liveCfg = configs.firstOrNull { it.providerType == cfg.providerType } ?: cfg
         var enabled by remember(cfg) { mutableStateOf(cfg.enabled) }
         var baseUrl by remember(cfg) { mutableStateOf(cfg.baseUrl) }
         var model by remember(cfg) { mutableStateOf(cfg.modelName) }
@@ -374,21 +399,39 @@ fun ApiProviderSettingsScreen(viewModel: JarvisViewModel, onBack: () -> Unit) {
             onDismissRequest = { editingConfig = null },
             title = { Text(cfg.providerType.displayName) },
             text = {
-                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Column(
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                    modifier = Modifier.verticalScroll(rememberScrollState())
+                ) {
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                         Text("Enabled")
                         Switch(checked = enabled, onCheckedChange = { enabled = it })
                     }
-                    OutlinedTextField(value = baseUrl, onValueChange = { baseUrl = it }, label = { Text("Endpoint Base URL") })
-                    OutlinedTextField(value = model, onValueChange = { model = it }, label = { Text("Model ID") })
+                    OutlinedTextField(value = baseUrl, onValueChange = { baseUrl = it }, label = { Text("Endpoint Base URL") }, singleLine = true)
+                    OutlinedTextField(value = model, onValueChange = { model = it }, label = { Text("Model ID") }, singleLine = true)
                     if (!cfg.providerType.isLocal) {
+                        OutlinedButton(onClick = { viewModel.discoverProviderModels(cfg.providerType) }) {
+                            Text("Discover Active Models", fontSize = 12.sp)
+                        }
+                        if (liveCfg.discoveredModels.isNotEmpty()) {
+                            Text("Tap a discovered model:", fontSize = 11.sp, color = JarvisColors.SoftCyan)
+                            liveCfg.discoveredModels.take(8).forEach { mId ->
+                                TextButton(
+                                    onClick = { model = mId },
+                                    contentPadding = PaddingValues(horizontal = 6.dp, vertical = 2.dp)
+                                ) {
+                                    Text(if (model == mId) "✓ $mId" else mId, fontSize = 11.sp)
+                                }
+                            }
+                        }
                         OutlinedTextField(
                             value = apiKey,
                             onValueChange = { apiKey = it },
                             label = { Text(if (cfg.hasApiKey) "Replace API Key (leave blank to keep)" else "API Key (Keystore Encrypted)") },
-                            visualTransformation = PasswordVisualTransformation()
+                            visualTransformation = PasswordVisualTransformation(),
+                            singleLine = true
                         )
-                        OutlinedTextField(value = limitText, onValueChange = { limitText = it }, label = { Text("Monthly Spending Cap USD (default 0.0)") })
+                        OutlinedTextField(value = limitText, onValueChange = { limitText = it }, label = { Text("Monthly Spending Cap USD (default 0.0)") }, singleLine = true)
                     }
                 }
             },

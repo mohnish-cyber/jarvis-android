@@ -1,19 +1,16 @@
-# JARVIS Android — Known Limitations & Honest Feature Matrix
+# JARVIS Android — Known Limitations (v1.0.1)
 
-## Implemented & Verified in Automated Tests
-- Multi-module Kotlin + Jetpack Compose + Material 3 app (`:core-domain`, `:core-data`, `:app`), all 20 screens compiled into `JARVIS-Android-v1.0.apk`.
-- Room SQLite persistence with `MIGRATION_1_2` verified in Robolectric tests, plus simulated app-restart persistence.
-- Android Keystore-backed credential store (`EncryptedSharedPreferences` + AES-256-GCM helper) with zero embedded API keys.
-- Security layer: `SensitiveContentDetector`, `PromptInjectionGuard`, and strict `ToolSchemaRegistry` argument validation verified in unit tests.
-- Multi-provider AI streaming (OpenAI-compatible/Groq/OpenRouter/Custom, Gemini, Claude, Remote Ollama) + rate-limit fallback + network error handling verified against real HTTP `MockWebServer`.
-- Learn-by-Watching Stage A–F pipeline (`WatchModeRecorder`, `WorkflowCompiler`, versioned JSON storage, `WorkflowExecutor`, `LoopGuard`, checkpoints, live corrections, and revision rollback).
-- Authenticated Local Wi-Fi Remote Dashboard (6-digit one-time pairing, SHA-256 expiring tokens, revocation, per-IP rate limiting).
-- Lawful Internet Research engine with verified source citations and prompt-injection fencing.
+## Resolved Since v1.0.0
+- Fixed Android 12–16 AccessibilityService and NotificationListenerService bind failure (`android:exported="true"` with system `BIND_*` permissions).
+- Moved Accessibility snapshot traversal off the main thread with throttling and exception isolation.
+- Made `JarvisApplication` startup lazy so background service binds are instant.
+- Added Accessibility Diagnostic Center with 3-state health reporting and sanitized log export.
+- Added automatic AI model discovery (with HTTP 404 self-healing retry), friendly error formatting, distinct Configured vs Connected provider badges, cleaner memory extraction, upgraded Marathi detection, and UI layout fixes (status badge, Screen Vision OCR buttons, HUD preview truncation & dead space).
 
-## Hardware-Dependent / Partially Tested (Requires Physical Android Device)
-- **Live Microphone / Wake Word / Bluetooth SCO**: Wired to `AudioRecord` + `vosk-android` and Android `SpeechRecognizer`, but live acoustic accuracy and hardware wake-word latency could not be measured in this headless Linux VM and require physical-device validation.
-- **On-Device LLM Inference Speed**: Wired to `com.google.mediapipe:tasks-genai:0.10.24` (`LlmInference`). Practical inference speed depends on device RAM (4–8+ GB recommended), 64-bit arm64 ABI, and user downloading a compatible `.task`/`.bin` model file.
-- **GGUF / llama.cpp Native Runtime**: Model catalog supports downloading/storing GGUF models and connecting to a Remote Ollama server, while on-device direct inference currently uses MediaPipe Tasks GenAI (`.task`/`.bin`); native JNI `llama.cpp` bundling was omitted to avoid bloating the APK with large multi-ABI C++ binaries and NDK build fragility.
-- **AccessibilityService, MediaProjection OCR & Floating Overlay**: Fully implemented using official Android APIs; cross-app gesture/UI verification requires testing on a physical device or Android emulator with Play/system UI.
-- **Remote HTTPS/TLS**: The local Wi-Fi dashboard uses authenticated HTTP on LAN by default (`192.168.x.x`) and is disabled by default; for off-LAN access, users should tunnel over a private encrypted VPN (e.g., WireGuard or Tailscale) rather than port-forwarding to the public internet.
-- **Not Production-Certified**: Physical-device QA, instrumentation UI test execution on real Android hardware, and independent security penetration testing have not yet been performed.
+## Current Limitations & Physical-Device Dependencies
+- **v1.0.1 Physical-Device Validation Pending**: While all 27 automated unit/Robolectric/MockWebServer tests pass and the compiled APK's binary manifest + upgrade signature are verified, v1.0.1 has not yet been executed on physical Android hardware.
+- **Android 13–16 Sideloaded APK Restricted Settings**: Android blocks Accessibility permission on sideloaded APKs until the user explicitly enables *App Info -> 3-dot menu -> Allow restricted settings*. This is an intentional Android OS security control that JARVIS respects and documents in the Accessibility Diagnostic Center.
+- **OEM Aggressive Background Killers**: Some OEM ROMs (MIUI/HyperOS, ColorOS, FuntouchOS, One UI) may unbind AccessibilityServices under aggressive battery optimization unless JARVIS is set to *Unrestricted* battery usage.
+- **Calculator Package Variations Across OEMs**: The built-in Calculator verification workflow auto-detects installed Calculator packages (fallback `com.google.android.calculator`) and uses semantic selectors (`"7"`, `"+"`, `"5"`, `"="`); some OEM calculators use localized symbols (`+` vs `add`), which can be adjusted in the Visual Workflow Editor or recorded directly in Watch Mode.
+- **On-Device Local LLM Runtime**: MediaPipe Tasks GenAI (`.task`/`.bin`) is integrated for on-device inference (requires 64-bit arm64 and sufficient RAM); native JNI `llama.cpp` GGUF execution inside the APK remains deferred (GGUF models can be used via Remote Ollama).
+- **Signing Key**: `JARVIS-Android-v1.0.1.apk` is signed with the same debug signing keystore as v1.0.0 so it upgrades cleanly in place; production Play Store distribution requires a dedicated release keystore (`JARVIS_KEYSTORE_*`).

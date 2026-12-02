@@ -289,18 +289,17 @@ class JarvisOrchestrator(
     private suspend fun handleMemoryRoute(decision: RouteDecision, settings: AppSettings): String {
         return when (decision.matchedToolName) {
             "save_memory" -> {
-                val content = decision.extractedArgs["content"].orEmpty()
-                val category = inferMemoryCategory(content)
+                val rawContent = decision.extractedArgs["content"].orEmpty()
+                val extracted = com.jarvis.core.domain.memory.MemoryExtractor.extract(rawContent)
+                val title = decision.extractedArgs["title"].orEmpty().ifBlank { extracted.title }
+                val category = decision.extractedArgs["category"]?.let {
+                    runCatching { MemoryCategory.valueOf(it) }.getOrNull()
+                } ?: extracted.category
                 val res = memoryRepo.saveMemory(
-                    MemoryItem(
-                        title = content.take(48),
-                        content = content,
-                        category = category,
-                        importance = 4
-                    )
+                    extracted.copy(title = title, content = extracted.content, category = category)
                 )
                 val msg = if (res.isSuccess) {
-                    "Remembered under ${category.displayName}: \"$content\""
+                    "Remembered under ${category.displayName} ($title): \"${extracted.content}\""
                 } else {
                     res.exceptionOrNull()?.message ?: "Could not save memory."
                 }
@@ -468,8 +467,26 @@ class JarvisOrchestrator(
         val call = validation.normalizedCall!!
         val schema = ToolSchemaRegistry.schemas[call.toolName]
         val perms = PermissionInspector.inspect(context)
+        if (schema?.requiredPermission == "ACCESSIBILITY") {
+            when (perms.accessibilityHealth) {
+                AccessibilityHealthStatus.NOT_ENABLED -> {
+                    return respondLocal(
+                        "Permission required before executing '${call.toolName}': Accessibility Service. Open Accessibility Diagnostics or Privacy Center to enable it.",
+                        "Permission Manager",
+                        settings
+                    )
+                }
+                AccessibilityHealthStatus.ENABLED_BUT_DISCONNECTED -> {
+                    return respondLocal(
+                        "Accessibility Service is enabled in Android Settings, but currently disconnected. Open Accessibility Diagnostics to toggle and reconnect it.",
+                        "Accessibility Diagnostics",
+                        settings
+                    )
+                }
+                else -> Unit
+            }
+        }
         val missing = buildList {
-            if (schema?.requiredPermission == "ACCESSIBILITY" && !perms.accessibilityEnabled) add("Accessibility Service")
             if (schema?.requiredPermission == "NOTIFICATION_LISTENER" && !perms.notificationListenerEnabled) add("Notification Access")
         }
         if (missing.isNotEmpty()) {

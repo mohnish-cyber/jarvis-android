@@ -1,5 +1,6 @@
 package com.jarvis.assistant.ai
 
+import com.jarvis.core.domain.ai.FriendlyErrorFormatter
 import com.jarvis.core.domain.model.AgentToolCall
 import com.jarvis.core.domain.model.AiProviderConfig
 import com.jarvis.core.domain.model.ProviderType
@@ -9,6 +10,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.*
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
@@ -30,6 +32,7 @@ fun createJarvisHttpClient(): OkHttpClient = OkHttpClient.Builder()
 /**
  * Unified OpenAI-compatible SSE streaming provider covering:
  * Groq, OpenRouter, OpenAI-compatible APIs, and Custom API endpoints.
+ * Includes automatic chat model discovery and friendly error formatting.
  */
 class OpenAiCompatibleProvider(
     override val providerType: ProviderType,
@@ -144,17 +147,30 @@ class OpenAiCompatibleProvider(
         }
     }.flowOn(Dispatchers.IO)
 
-    override suspend fun testConnection(config: AiProviderConfig, apiKey: String?): Result<String> {
-        return kotlinx.coroutines.withContext(Dispatchers.IO) {
+    override suspend fun discoverModels(config: AiProviderConfig, apiKey: String?): Result<List<String>> =
+        withContext(Dispatchers.IO) {
             runCatching {
                 val url = config.baseUrl.trimEnd('/') + "/models"
                 val builder = Request.Builder().url(url).get()
                 if (!apiKey.isNullOrBlank()) builder.header("Authorization", "Bearer $apiKey")
                 client.newCall(builder.build()).execute().use { resp ->
-                    if (resp.isSuccessful) "Connected to ${providerType.displayName} (HTTP ${resp.code})"
-                    else error("HTTP ${resp.code}: ${resp.message}")
+                    if (!resp.isSuccessful) {
+                        error(FriendlyErrorFormatter.formatProviderError(providerType.displayName, resp.code, resp.body?.string()))
+                    }
+                    val body = resp.body?.string().orEmpty()
+                    val arr = aiJson.parseToJsonElement(body).jsonObject["data"]?.jsonArray ?: JsonArray(emptyList())
+                    val nonChatTokens = listOf("whisper", "tts", "audio", "embed", "moderation", "guard", "dall-e", "transcribe")
+                    arr.mapNotNull { it.jsonObject["id"]?.jsonPrimitive?.contentOrNull }
+                        .filter { id -> nonChatTokens.none { id.lowercase().contains(it) } }
+                        .distinct()
+                        .sorted()
                 }
             }
+        }
+
+    override suspend fun testConnection(config: AiProviderConfig, apiKey: String?): Result<String> {
+        return discoverModels(config, apiKey).map { models ->
+            "Connected to ${providerType.displayName} (${models.size} active chat model(s) discovered)"
         }
     }
 
@@ -176,13 +192,27 @@ class OpenAiCompatibleProvider(
                             if (attempt < 2) {
                                 delay(1200L)
                             } else {
-                                emit(AiStreamEvent.Error("Rate limit exceeded on ${providerType.displayName} (HTTP 429). Try another provider or local AI.", isRateLimited = true))
+                                emit(
+                                    AiStreamEvent.Error(
+                                        FriendlyErrorFormatter.formatProviderError(providerType.displayName, 429),
+                                        isRateLimited = true
+                                    )
+                                )
                                 return
                             }
                         }
                         else -> {
-                            val errBody = resp.body?.string()?.take(240).orEmpty()
-                            emit(AiStreamEvent.Error("${providerType.displayName} error HTTP ${resp.code}: $errBody"))
+                            val errBody = resp.body?.string().orEmpty()
+                            val missingModel = resp.code == 404 ||
+                                errBody.contains("decommissioned", ignoreCase = true) ||
+                                errBody.contains("model_not_found", ignoreCase = true) ||
+                                errBody.contains("does not exist", ignoreCase = true)
+                            emit(
+                                AiStreamEvent.Error(
+                                    FriendlyErrorFormatter.formatProviderError(providerType.displayName, resp.code, errBody),
+                                    isModelNotFound = missingModel
+                                )
+                            )
                             return
                         }
                     }
@@ -191,7 +221,12 @@ class OpenAiCompatibleProvider(
                 if (attempt < 2) {
                     delay(800L)
                 } else {
-                    emit(AiStreamEvent.Error("Network error reaching ${providerType.displayName}: ${e.localizedMessage}", isNetworkError = true))
+                    emit(
+                        AiStreamEvent.Error(
+                            FriendlyErrorFormatter.formatProviderError(providerType.displayName, null, exceptionMessage = e.localizedMessage),
+                            isNetworkError = true
+                        )
+                    )
                     return
                 }
             }
@@ -200,7 +235,7 @@ class OpenAiCompatibleProvider(
 }
 
 /**
- * Google Gemini REST SSE streaming provider.
+ * Google Gemini REST SSE streaming provider with automatic active model discovery.
  */
 class GeminiAiProvider(private val client: OkHttpClient) : AiProvider {
     override val providerType: ProviderType = ProviderType.GOOGLE_GEMINI
@@ -211,7 +246,8 @@ class GeminiAiProvider(private val client: OkHttpClient) : AiProvider {
             return@flow
         }
 
-        val url = "${config.baseUrl.trimEnd('/')}/models/${config.modelName}:streamGenerateContent?alt=sse&key=$apiKey"
+        val cleanModel = config.modelName.removePrefix("models/")
+        val url = "${config.baseUrl.trimEnd('/')}/models/$cleanModel:streamGenerateContent?alt=sse&key=$apiKey"
         val body = buildJsonObject {
             putJsonObject("systemInstruction") {
                 putJsonArray("parts") { addJsonObject { put("text", request.systemPrompt) } }
@@ -243,8 +279,14 @@ class GeminiAiProvider(private val client: OkHttpClient) : AiProvider {
         try {
             client.newCall(req).execute().use { resp ->
                 if (!resp.isSuccessful) {
-                    val is429 = resp.code == 429
-                    emit(AiStreamEvent.Error("Gemini HTTP ${resp.code}: ${resp.body?.string()?.take(220)}", isRateLimited = is429))
+                    val errBody = resp.body?.string().orEmpty()
+                    emit(
+                        AiStreamEvent.Error(
+                            FriendlyErrorFormatter.formatProviderError("Google Gemini", resp.code, errBody),
+                            isRateLimited = resp.code == 429,
+                            isModelNotFound = resp.code == 404
+                        )
+                    )
                     return@flow
                 }
                 val full = StringBuilder()
@@ -266,28 +308,38 @@ class GeminiAiProvider(private val client: OkHttpClient) : AiProvider {
                     }
                 }
                 val text = full.toString()
-                emit(AiStreamEvent.Completed(text, ((request.userPrompt.length + text.length) / 4L).coerceAtLeast(1L), "Google Gemini (${config.modelName})", false))
+                emit(AiStreamEvent.Completed(text, ((request.userPrompt.length + text.length) / 4L).coerceAtLeast(1L), "Google Gemini ($cleanModel)", false))
             }
         } catch (e: IOException) {
-            emit(AiStreamEvent.Error("Network error reaching Gemini: ${e.localizedMessage}", isNetworkError = true))
+            emit(AiStreamEvent.Error(FriendlyErrorFormatter.formatProviderError("Google Gemini", null, exceptionMessage = e.localizedMessage), isNetworkError = true))
         }
     }.flowOn(Dispatchers.IO)
 
-    override suspend fun testConnection(config: AiProviderConfig, apiKey: String?): Result<String> =
-        kotlinx.coroutines.withContext(Dispatchers.IO) {
+    override suspend fun discoverModels(config: AiProviderConfig, apiKey: String?): Result<List<String>> =
+        withContext(Dispatchers.IO) {
             runCatching {
                 require(!apiKey.isNullOrBlank()) { "API key missing" }
                 val url = "${config.baseUrl.trimEnd('/')}/models?key=$apiKey"
                 client.newCall(Request.Builder().url(url).get().build()).execute().use { resp ->
-                    if (resp.isSuccessful) "Connected to Google Gemini (HTTP ${resp.code})"
-                    else error("Gemini HTTP ${resp.code}")
+                    if (!resp.isSuccessful) error(FriendlyErrorFormatter.formatProviderError("Google Gemini", resp.code, resp.body?.string()))
+                    val arr = aiJson.parseToJsonElement(resp.body?.string().orEmpty()).jsonObject["models"]?.jsonArray ?: JsonArray(emptyList())
+                    arr.mapNotNull { el ->
+                        val obj = el.jsonObject
+                        val methods = obj["supportedGenerationMethods"]?.jsonArray?.mapNotNull { it.jsonPrimitive.contentOrNull }.orEmpty()
+                        if ("generateContent" in methods) {
+                            obj["name"]?.jsonPrimitive?.contentOrNull?.removePrefix("models/")
+                        } else null
+                    }.distinct().sorted()
                 }
             }
         }
+
+    override suspend fun testConnection(config: AiProviderConfig, apiKey: String?): Result<String> =
+        discoverModels(config, apiKey).map { "Connected to Google Gemini (${it.size} models available)" }
 }
 
 /**
- * Anthropic Claude Messages SSE streaming provider.
+ * Anthropic Claude Messages SSE streaming provider with model discovery.
  */
 class ClaudeAiProvider(private val client: OkHttpClient) : AiProvider {
     override val providerType: ProviderType = ProviderType.ANTHROPIC_CLAUDE
@@ -326,7 +378,14 @@ class ClaudeAiProvider(private val client: OkHttpClient) : AiProvider {
         try {
             client.newCall(req).execute().use { resp ->
                 if (!resp.isSuccessful) {
-                    emit(AiStreamEvent.Error("Claude HTTP ${resp.code}: ${resp.body?.string()?.take(220)}", isRateLimited = resp.code == 429))
+                    val errBody = resp.body?.string().orEmpty()
+                    emit(
+                        AiStreamEvent.Error(
+                            FriendlyErrorFormatter.formatProviderError("Anthropic Claude", resp.code, errBody),
+                            isRateLimited = resp.code == 429,
+                            isModelNotFound = resp.code == 404
+                        )
+                    )
                     return@flow
                 }
                 val full = StringBuilder()
@@ -347,12 +406,12 @@ class ClaudeAiProvider(private val client: OkHttpClient) : AiProvider {
                 emit(AiStreamEvent.Completed(text, ((request.userPrompt.length + text.length) / 4L).coerceAtLeast(1L), "Claude (${config.modelName})", false))
             }
         } catch (e: IOException) {
-            emit(AiStreamEvent.Error("Network error reaching Claude: ${e.localizedMessage}", isNetworkError = true))
+            emit(AiStreamEvent.Error(FriendlyErrorFormatter.formatProviderError("Anthropic Claude", null, exceptionMessage = e.localizedMessage), isNetworkError = true))
         }
     }.flowOn(Dispatchers.IO)
 
-    override suspend fun testConnection(config: AiProviderConfig, apiKey: String?): Result<String> =
-        kotlinx.coroutines.withContext(Dispatchers.IO) {
+    override suspend fun discoverModels(config: AiProviderConfig, apiKey: String?): Result<List<String>> =
+        withContext(Dispatchers.IO) {
             runCatching {
                 require(!apiKey.isNullOrBlank()) { "API key missing" }
                 val url = "${config.baseUrl.trimEnd('/')}/models"
@@ -362,15 +421,19 @@ class ClaudeAiProvider(private val client: OkHttpClient) : AiProvider {
                     .header("anthropic-version", "2023-06-01")
                     .get().build()
                 client.newCall(req).execute().use { resp ->
-                    if (resp.isSuccessful) "Connected to Anthropic Claude (HTTP ${resp.code})"
-                    else error("Claude HTTP ${resp.code}")
+                    if (!resp.isSuccessful) error(FriendlyErrorFormatter.formatProviderError("Anthropic Claude", resp.code, resp.body?.string()))
+                    val arr = aiJson.parseToJsonElement(resp.body?.string().orEmpty()).jsonObject["data"]?.jsonArray ?: JsonArray(emptyList())
+                    arr.mapNotNull { it.jsonObject["id"]?.jsonPrimitive?.contentOrNull }.distinct().sorted()
                 }
             }
         }
+
+    override suspend fun testConnection(config: AiProviderConfig, apiKey: String?): Result<String> =
+        discoverModels(config, apiKey).map { "Connected to Anthropic Claude (${it.size} models available)" }
 }
 
 /**
- * Optional Remote Ollama Server (connects to user's own PC/LAN/VPN Ollama instance — never assumes desktop Ollama runs natively on Android).
+ * Optional Remote Ollama Server (connects to user's own PC/LAN/VPN Ollama instance).
  */
 class RemoteOllamaProvider(private val client: OkHttpClient) : AiProvider {
     override val providerType: ProviderType = ProviderType.REMOTE_OLLAMA
@@ -396,7 +459,13 @@ class RemoteOllamaProvider(private val client: OkHttpClient) : AiProvider {
         try {
             client.newCall(reqBuilder.build()).execute().use { resp ->
                 if (!resp.isSuccessful) {
-                    emit(AiStreamEvent.Error("Remote Ollama HTTP ${resp.code}: ${resp.message}"))
+                    val errBody = resp.body?.string().orEmpty()
+                    emit(
+                        AiStreamEvent.Error(
+                            FriendlyErrorFormatter.formatProviderError("Remote Ollama", resp.code, errBody),
+                            isModelNotFound = resp.code == 404
+                        )
+                    )
                     return@flow
                 }
                 val full = StringBuilder()
@@ -416,22 +485,26 @@ class RemoteOllamaProvider(private val client: OkHttpClient) : AiProvider {
                 emit(AiStreamEvent.Completed(text, ((request.userPrompt.length + text.length) / 4L).coerceAtLeast(1L), "Remote Ollama (${config.modelName})", false))
             }
         } catch (e: IOException) {
-            emit(AiStreamEvent.Error("Cannot reach remote Ollama at ${config.baseUrl}: ${e.localizedMessage}", isNetworkError = true))
+            emit(AiStreamEvent.Error(FriendlyErrorFormatter.formatProviderError("Remote Ollama", null, exceptionMessage = e.localizedMessage), isNetworkError = true))
         }
     }.flowOn(Dispatchers.IO)
 
-    override suspend fun testConnection(config: AiProviderConfig, apiKey: String?): Result<String> =
-        kotlinx.coroutines.withContext(Dispatchers.IO) {
+    override suspend fun discoverModels(config: AiProviderConfig, apiKey: String?): Result<List<String>> =
+        withContext(Dispatchers.IO) {
             runCatching {
                 val url = "${config.baseUrl.trimEnd('/')}/api/tags"
                 val builder = Request.Builder().url(url).get()
                 if (!apiKey.isNullOrBlank()) builder.header("Authorization", "Bearer $apiKey")
                 client.newCall(builder.build()).execute().use { resp ->
-                    if (resp.isSuccessful) "Connected to Remote Ollama server at ${config.baseUrl}"
-                    else error("Remote Ollama HTTP ${resp.code}")
+                    if (!resp.isSuccessful) error(FriendlyErrorFormatter.formatProviderError("Remote Ollama", resp.code, resp.body?.string()))
+                    val arr = aiJson.parseToJsonElement(resp.body?.string().orEmpty()).jsonObject["models"]?.jsonArray ?: JsonArray(emptyList())
+                    arr.mapNotNull { it.jsonObject["name"]?.jsonPrimitive?.contentOrNull }.distinct().sorted()
                 }
             }
         }
+
+    override suspend fun testConnection(config: AiProviderConfig, apiKey: String?): Result<String> =
+        discoverModels(config, apiKey).map { "Connected to Remote Ollama (${it.size} models installed)" }
 }
 
 private fun ToolSchema.toOpenAiToolJson(): JsonObject = buildJsonObject {

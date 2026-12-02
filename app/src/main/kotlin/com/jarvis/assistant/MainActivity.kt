@@ -247,6 +247,7 @@ private fun JarvisNavHost(
                 viewModel = viewModel,
                 onRequestScreenCapture = onRequestScreenCapture,
                 onOpenAccessibilitySettings = onOpenAccessibilitySettings,
+                onOpenAccessibilityDiagnostics = { navController.navigate(JarvisRoutes.ACCESSIBILITY_DIAGNOSTICS) },
                 onBack = { navController.popBackStack() }
             )
         }
@@ -299,6 +300,13 @@ private fun JarvisNavHost(
             PrivacyPermissionsCenterScreen(
                 viewModel = viewModel,
                 onRequestRuntimePermissions = onRequestRuntimePermissions,
+                onOpenAccessibilityDiagnostics = { navController.navigate(JarvisRoutes.ACCESSIBILITY_DIAGNOSTICS) },
+                onBack = { navController.popBackStack() }
+            )
+        }
+        composable(JarvisRoutes.ACCESSIBILITY_DIAGNOSTICS) {
+            AccessibilityDiagnosticScreen(
+                viewModel = viewModel,
                 onBack = { navController.popBackStack() }
             )
         }

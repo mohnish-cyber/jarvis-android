@@ -169,12 +169,22 @@ fun ScreenUnderstandingScreen(
     viewModel: JarvisViewModel,
     onRequestScreenCapture: () -> Unit,
     onOpenAccessibilitySettings: () -> Unit,
+    onOpenAccessibilityDiagnostics: () -> Unit,
     onBack: () -> Unit
 ) {
-    val a11yConnected by viewModel.accessibilityConnected.collectAsStateWithLifecycle()
+    val health by viewModel.accessibilityHealth.collectAsStateWithLifecycle()
     val snap by viewModel.latestScreenSnapshot.collectAsStateWithLifecycle()
     val report by viewModel.screenReport.collectAsStateWithLifecycle()
     var question by remember { mutableStateOf("What is on my screen?") }
+
+    LaunchedEffect(Unit) { viewModel.refreshSystemStatus() }
+
+    val statusColor = when (health.healthStatus) {
+        AccessibilityHealthStatus.CONNECTED_HEALTHY -> JarvisColors.EmeraldOk
+        AccessibilityHealthStatus.CONNECTED_WITH_ERRORS -> JarvisColors.SoftCyan
+        AccessibilityHealthStatus.ENABLED_BUT_DISCONNECTED -> JarvisColors.AmberWarn
+        AccessibilityHealthStatus.NOT_ENABLED -> JarvisColors.CrimsonDanger
+    }
 
     HudScreenScaffold(
         title = "SCREEN VISION & OCR",
@@ -191,29 +201,80 @@ fun ScreenUnderstandingScreen(
                 .verticalScroll(rememberScrollState()),
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-            HudCard(borderColor = if (a11yConnected) JarvisColors.EmeraldOk else JarvisColors.AmberWarn) {
+            HudCard(borderColor = statusColor) {
                 Text(
-                    if (a11yConnected) "Accessibility Service: CONNECTED" else "Accessibility Service: NOT ENABLED",
-                    color = if (a11yConnected) JarvisColors.EmeraldOk else JarvisColors.AmberWarn,
-                    fontWeight = FontWeight.Bold
+                    "Accessibility: ${health.healthStatus.displayName.uppercase()}",
+                    color = statusColor,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 13.sp
                 )
-                Text("Protected/banking windows and passwords are automatically excluded. All screen text is sanitized against prompt injection.", fontSize = 12.sp, color = JarvisColors.TextSecondary)
+                Spacer(Modifier.height(4.dp))
+                Text(health.diagnosisSummary, fontSize = 12.sp, color = JarvisColors.TextSecondary)
                 Spacer(Modifier.height(8.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    if (!a11yConnected) {
-                        Button(onClick = onOpenAccessibilitySettings) { Text("Enable Accessibility") }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    if (health.healthStatus != AccessibilityHealthStatus.CONNECTED_HEALTHY) {
+                        Button(
+                            onClick = onOpenAccessibilitySettings,
+                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Text("Settings", fontSize = 12.sp, maxLines = 1, softWrap = false)
+                        }
                     }
-                    OutlinedButton(onClick = onRequestScreenCapture) { Text("One-Shot Screen OCR") }
+                    OutlinedButton(
+                        onClick = onOpenAccessibilityDiagnostics,
+                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Text("Diagnostics", fontSize = 12.sp, maxLines = 1, softWrap = false)
+                    }
+                    OutlinedButton(
+                        onClick = onRequestScreenCapture,
+                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Text("Screen OCR", fontSize = 12.sp, maxLines = 1, softWrap = false)
+                    }
                 }
             }
 
             HudCard {
-                OutlinedTextField(value = question, onValueChange = { question = it }, label = { Text("Screen Question") }, modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(
+                    value = question,
+                    onValueChange = { question = it },
+                    label = { Text("Screen Question") },
+                    modifier = Modifier.fillMaxWidth(),
+                    singleLine = true
+                )
                 Spacer(Modifier.height(8.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Button(onClick = { viewModel.analyzeScreenNow(question) }) { Text("Analyze Now") }
-                    OutlinedButton(onClick = { viewModel.analyzeScreenNow("Summarize this page") }) { Text("Summarize") }
-                    OutlinedButton(onClick = { viewModel.analyzeScreenNow("Find the download button") }) { Text("Find Element") }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Button(
+                        onClick = { viewModel.analyzeScreenNow(question) },
+                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Text("Analyze", fontSize = 12.sp, maxLines = 1, softWrap = false)
+                    }
+                    OutlinedButton(
+                        onClick = { viewModel.analyzeScreenNow("Summarize this page") },
+                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Text("Summarize", fontSize = 12.sp, maxLines = 1, softWrap = false)
+                    }
+                    OutlinedButton(
+                        onClick = { viewModel.analyzeScreenNow("Find the download button") },
+                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Text("Find UI", fontSize = 12.sp, maxLines = 1, softWrap = false)
+                    }
                 }
             }
 
@@ -225,23 +286,33 @@ fun ScreenUnderstandingScreen(
                     if (rep.ocrText.isNotBlank()) {
                         Spacer(Modifier.height(8.dp))
                         Text("ON-DEVICE OCR OUTPUT:", fontSize = 11.sp, color = JarvisColors.SoftCyan, fontFamily = FontFamily.Monospace)
-                        Text(rep.ocrText.take(600), fontSize = 12.sp)
+                        Text(rep.ocrText.take(1200), fontSize = 12.sp)
                     }
                 }
             }
 
-            HudCard {
-                Text("LIVE SEMANTIC UI ELEMENTS (${snap.elements.size})", style = MaterialTheme.typography.labelMedium)
-                Spacer(Modifier.height(4.dp))
-                if (snap.isProtectedWindow) {
-                    Text("Protected window detected (${snap.activePackage}) — inspection withheld.", color = JarvisColors.AmberWarn)
-                } else if (snap.elements.isEmpty()) {
-                    Text("No elements captured yet. Enable Accessibility Service and switch to any non-sensitive app.", fontSize = 12.sp, color = JarvisColors.TextSecondary)
-                } else {
-                    snap.elements.take(15).forEach { el ->
-                        Text("• ${el.bestLabel} (${el.viewId.substringAfterLast('/')}) [${if (el.clickable) "clickable" else "label"}]", fontSize = 12.sp)
+            if (snap.isProtectedWindow || snap.elements.isNotEmpty()) {
+                HudCard {
+                    Text(
+                        "CAPTURED UI ELEMENTS (${snap.elements.size})${if (snap.activePackage.isNotBlank()) " • ${snap.activePackage}" else ""}",
+                        style = MaterialTheme.typography.labelMedium
+                    )
+                    Spacer(Modifier.height(4.dp))
+                    if (snap.isProtectedWindow) {
+                        Text("Protected window detected (${snap.activePackage}) — inspection withheld for privacy.", color = JarvisColors.AmberWarn, fontSize = 12.sp)
+                    } else {
+                        snap.elements.take(15).forEach { el ->
+                            Text("• ${el.bestLabel} (${el.viewId.substringAfterLast('/')}) [${if (el.clickable) "clickable" else "label"}]", fontSize = 12.sp)
+                        }
                     }
                 }
+            } else {
+                Text(
+                    "Tip: Protected/banking screens and password fields are always excluded automatically. Tap 'Analyze' or switch to another app while Accessibility is connected to inspect live UI elements.",
+                    fontSize = 11.sp,
+                    color = JarvisColors.TextSecondary,
+                    modifier = Modifier.padding(horizontal = 4.dp)
+                )
             }
         }
     }
@@ -442,9 +513,12 @@ fun WorkflowLibraryScreen(
             if (workflows.isEmpty()) {
                 HudCard {
                     Text("No saved workflows yet.", fontWeight = FontWeight.Bold)
-                    Text("Use Watch Mode ('Jarvis, watch me') to teach JARVIS any task and save it here.", fontSize = 12.sp, color = JarvisColors.TextSecondary)
+                    Text("Use Watch Mode ('Jarvis, watch me') to teach JARVIS any task, or load the Calculator 7 + 5 Verification Workflow to test Accessibility automation end-to-end.", fontSize = 12.sp, color = JarvisColors.TextSecondary)
                     Spacer(Modifier.height(8.dp))
-                    Button(onClick = onOpenWatchMode) { Text("Open Watch Mode") }
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Button(onClick = onOpenWatchMode) { Text("Watch Mode") }
+                        OutlinedButton(onClick = viewModel::createSampleCalculatorWorkflow) { Text("Load Calculator Test") }
+                    }
                 }
             } else {
                 LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {

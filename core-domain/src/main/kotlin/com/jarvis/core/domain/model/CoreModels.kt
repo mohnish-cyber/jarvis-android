@@ -302,6 +302,22 @@ data class ConversationMessage(
 )
 
 @Serializable
+enum class ProviderConnectionState {
+    NOT_CONFIGURED,
+    CONFIGURED_UNTESTED,
+    CONNECTED,
+    ERROR
+}
+
+@Serializable
+enum class AccessibilityHealthStatus(val displayName: String) {
+    NOT_ENABLED("Not Enabled in Android Settings"),
+    ENABLED_BUT_DISCONNECTED("Enabled in Settings, Service Disconnected"),
+    CONNECTED_HEALTHY("Connected & Healthy"),
+    CONNECTED_WITH_ERRORS("Connected (Recent Recoverable Errors)")
+}
+
+@Serializable
 data class AiProviderConfig(
     val providerType: ProviderType,
     val enabled: Boolean = false,
@@ -312,7 +328,9 @@ data class AiProviderConfig(
     val estimatedSpentUsd: Double = 0.0,
     val totalRequests: Long = 0,
     val totalTokens: Long = 0,
-    val lastError: String? = null
+    val lastError: String? = null,
+    val connectionState: ProviderConnectionState = ProviderConnectionState.NOT_CONFIGURED,
+    val discoveredModels: List<String> = emptyList()
 )
 
 @Serializable

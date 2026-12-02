@@ -12,7 +12,7 @@ data class AiChatRequest(
     val messages: List<ConversationMessage>,
     val userPrompt: String,
     val tools: List<ToolSchema> = emptyList(),
-    val maxTokens: Int = 768,
+    val maxTokens: Int = 2048,
     val temperature: Float = 0.4f
 )
 
@@ -28,7 +28,8 @@ sealed class AiStreamEvent {
     data class Error(
         val message: String,
         val isRateLimited: Boolean = false,
-        val isNetworkError: Boolean = false
+        val isNetworkError: Boolean = false,
+        val isModelNotFound: Boolean = false
     ) : AiStreamEvent()
 }
 
@@ -36,4 +37,6 @@ interface AiProvider {
     val providerType: ProviderType
     fun streamChat(config: AiProviderConfig, apiKey: String?, request: AiChatRequest): Flow<AiStreamEvent>
     suspend fun testConnection(config: AiProviderConfig, apiKey: String?): Result<String>
+    suspend fun discoverModels(config: AiProviderConfig, apiKey: String?): Result<List<String>> =
+        Result.success(listOf(config.modelName))
 }

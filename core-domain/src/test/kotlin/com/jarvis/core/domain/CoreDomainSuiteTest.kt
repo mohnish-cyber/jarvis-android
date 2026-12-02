@@ -166,4 +166,46 @@ class CoreDomainSuiteTest {
         assertEquals(1, prefOnly.size)
         assertEquals("Coffee Pref", prefOnly.first().title)
     }
+
+    @Test
+    fun memoryExtractor_stripsWrappersAndGeneratesCleanTitles() {
+        val en = com.jarvis.core.domain.memory.MemoryExtractor.extract("Jarvis, remember that my Physics exam is on Monday.")
+        assertEquals("My Physics exam is on Monday", en.content)
+        assertEquals("Exam Schedule", en.title)
+        assertEquals(MemoryCategory.GOAL, en.category)
+
+        val hi = com.jarvis.core.domain.memory.MemoryExtractor.extract("Mera naam Mohnish hai yaad rakhna")
+        assertFalse(hi.content.lowercase().contains("yaad rakhna"))
+        assertTrue(hi.content.contains("Mohnish"))
+
+        val mr = com.jarvis.core.domain.memory.MemoryExtractor.extract("लक्षात ठेव उद्या सकाळी मीटिंग आहे")
+        assertFalse(mr.content.contains("लक्षात ठेव"))
+        assertTrue(mr.content.contains("मीटिंग"))
+    }
+
+    @Test
+    fun languageDetector_routesDevanagariAndRomanizedMarathiAccurately() {
+        assertEquals(SupportedLanguage.MARATHI, LanguageDetector.detect("माझ्या फोनची बॅटरी किती आहे?"))
+        assertEquals(SupportedLanguage.MARATHI, LanguageDetector.detect("वेळापत्रक दाखवा"))
+        assertEquals(SupportedLanguage.MARATHI, LanguageDetector.detect("Mala aaj kay karaycha aahe sang"))
+        assertEquals(SupportedLanguage.HINDI, LanguageDetector.detect("मेरे फोन की बैटरी कितनी है"))
+        assertEquals(SupportedLanguage.HINGLISH, LanguageDetector.detect("Bhai battery kitna hai batao"))
+    }
+
+    @Test
+    fun friendlyErrorFormatter_preventsRawHttpJsonInUiAndTts() {
+        val msg404 = com.jarvis.core.domain.ai.FriendlyErrorFormatter.formatProviderError(
+            "Groq",
+            404,
+            """{"error":{"message":"The model llama-old has been decommissioned","code":"model_decommissioned"}}"""
+        )
+        assertFalse(msg404.contains("{"))
+        assertTrue(msg404.contains("Discover Models"))
+
+        val spoken = com.jarvis.core.domain.ai.FriendlyErrorFormatter.sanitizeForSpeech(
+            "Error HTTP 404: {\"error\":\"bad\"} visit https://example.com"
+        )
+        assertFalse(spoken.contains("{"))
+        assertFalse(spoken.contains("https://"))
+    }
 }

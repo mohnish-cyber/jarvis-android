@@ -21,6 +21,7 @@ object JarvisRoutes {
     const val PERFORMANCE_SETTINGS = "performance_settings"
     const val ACTIVITY_LOGS = "activity_logs"
     const val GENERAL_SETTINGS = "general_settings"
+    const val ACCESSIBILITY_DIAGNOSTICS = "accessibility_diagnostics"
 
     fun workflowEditor(workflowId: String) = "workflow_editor/$workflowId"
 }

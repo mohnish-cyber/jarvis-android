@@ -105,6 +105,7 @@ fun RemotePairingScreen(viewModel: JarvisViewModel, onBack: () -> Unit) {
 fun PrivacyPermissionsCenterScreen(
     viewModel: JarvisViewModel,
     onRequestRuntimePermissions: () -> Unit,
+    onOpenAccessibilityDiagnostics: () -> Unit,
     onBack: () -> Unit
 ) {
     val context = LocalContext.current
@@ -149,13 +150,18 @@ fun PrivacyPermissionsCenterScreen(
                 PermissionRow("Notifications (Foreground & Reminders)", perms.notificationsGranted, onRequestRuntimePermissions)
                 PermissionRow("Calendar (Opt-in Daily Briefing)", perms.calendarGranted, onRequestRuntimePermissions)
                 PermissionRow("Floating Overlay (Bubble & Watch Indicator)", perms.overlayGranted) { PermissionInspector.openOverlaySettings(context) }
-                PermissionRow("Accessibility Service (Automation & Vision)", perms.accessibilityEnabled) { PermissionInspector.openAccessibilitySettings(context) }
+                PermissionRow(
+                    "Accessibility (${perms.accessibilityHealth.displayName})",
+                    perms.accessibilityConnectedLive
+                ) { PermissionInspector.openAccessibilitySettings(context) }
                 PermissionRow("Notification Access (Opt-in Reader)", perms.notificationListenerEnabled) { PermissionInspector.openNotificationListenerSettings(context) }
                 Spacer(Modifier.height(8.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedButton(onClick = viewModel::refreshSystemStatus) { Text("Refresh Status") }
-                    OutlinedButton(onClick = { PermissionInspector.openAppDetailsSettings(context) }) { Text("App Settings") }
+                    Button(onClick = onOpenAccessibilityDiagnostics) { Text("Accessibility Diagnostics", fontSize = 12.sp) }
+                    OutlinedButton(onClick = viewModel::refreshSystemStatus) { Text("Refresh", fontSize = 12.sp) }
                 }
+                Spacer(Modifier.height(6.dp))
+                OutlinedButton(onClick = { PermissionInspector.openAppDetailsSettings(context) }) { Text("Open App Info (Restricted Settings)", fontSize = 12.sp) }
             }
 
             HudCard(borderColor = JarvisColors.CrimsonDanger) {
@@ -170,6 +176,148 @@ fun PrivacyPermissionsCenterScreen(
                 }
             }
         }
+    }
+}
+
+/** Screen 21: Accessibility Diagnostic Center */
+@Composable
+fun AccessibilityDiagnosticScreen(
+    viewModel: JarvisViewModel,
+    onBack: () -> Unit
+) {
+    val context = LocalContext.current
+    val report by viewModel.accessibilityHealth.collectAsStateWithLifecycle()
+    val telemetry = report.telemetry
+    val fmt = remember { SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.US) }
+    fun fmtTs(ms: Long?): String = if (ms == null) "Never" else fmt.format(Date(ms))
+    var exportedPreview by remember { mutableStateOf<String?>(null) }
+
+    LaunchedEffect(Unit) { viewModel.refreshSystemStatus() }
+
+    val healthColor = when (report.healthStatus) {
+        AccessibilityHealthStatus.CONNECTED_HEALTHY -> JarvisColors.EmeraldOk
+        AccessibilityHealthStatus.CONNECTED_WITH_ERRORS -> JarvisColors.SoftCyan
+        AccessibilityHealthStatus.ENABLED_BUT_DISCONNECTED -> JarvisColors.AmberWarn
+        AccessibilityHealthStatus.NOT_ENABLED -> JarvisColors.CrimsonDanger
+    }
+
+    HudScreenScaffold(
+        title = "ACCESSIBILITY DIAGNOSTICS",
+        subtitle = "Sanitized Service Health & Binding Monitor",
+        isOfflineFeature = true,
+        onBack = onBack,
+        onEmergencyStop = viewModel::emergencyStop
+    ) { padding ->
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(padding)
+                .padding(12.dp)
+                .verticalScroll(rememberScrollState()),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            HudCard(borderColor = healthColor) {
+                Text("SERVICE HEALTH: ${report.healthStatus.displayName.uppercase()}", color = healthColor, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Monospace, fontSize = 12.sp)
+                Spacer(Modifier.height(6.dp))
+                Text(report.diagnosisSummary, fontSize = 13.sp)
+                Spacer(Modifier.height(10.dp))
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Button(
+                        onClick = { PermissionInspector.openAccessibilitySettings(context) },
+                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
+                        modifier = Modifier.weight(1f)
+                    ) { Text("Accessibility Settings", fontSize = 11.sp, maxLines = 1) }
+                    OutlinedButton(
+                        onClick = viewModel::refreshSystemStatus,
+                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp)
+                    ) { Text("Refresh", fontSize = 11.sp, maxLines = 1) }
+                }
+                Spacer(Modifier.height(6.dp))
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    OutlinedButton(
+                        onClick = { PermissionInspector.openAppDetailsSettings(context) },
+                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
+                        modifier = Modifier.weight(1f)
+                    ) { Text("App Info (Restricted)", fontSize = 11.sp, maxLines = 1) }
+                    OutlinedButton(
+                        onClick = {
+                            val logText = viewModel.buildSanitizedAccessibilityExport()
+                            exportedPreview = logText
+                            val shareIntent = android.content.Intent(android.content.Intent.ACTION_SEND).apply {
+                                type = "text/plain"
+                                putExtra(android.content.Intent.EXTRA_SUBJECT, "JARVIS Accessibility Sanitized Diagnostics")
+                                putExtra(android.content.Intent.EXTRA_TEXT, logText)
+                                addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+                            }
+                            runCatching { context.startActivity(android.content.Intent.createChooser(shareIntent, "Export Sanitized Diagnostic Logs")) }
+                        },
+                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
+                        modifier = Modifier.weight(1f)
+                    ) { Text("Export Logs", fontSize = 11.sp, maxLines = 1) }
+                }
+            }
+
+            HudCard {
+                Text("LIVE BINDING & PERMISSION MATRIX", style = MaterialTheme.typography.labelMedium)
+                Spacer(Modifier.height(6.dp))
+                DiagnosticRow("Permission in Settings.Secure", if (report.enabledInSecureSettings) "ENABLED" else "NOT ENABLED", report.enabledInSecureSettings)
+                DiagnosticRow("Listed in AccessibilityManager", if (report.listedInAccessibilityManager) "YES" else "NO", report.listedInAccessibilityManager)
+                DiagnosticRow("Actual Live Service Connection", if (report.serviceConnectedLive) "CONNECTED" else "DISCONNECTED", report.serviceConnectedLive)
+                DiagnosticRow("Last Successful Connection", fmtTs(telemetry.lastConnectedAtMs), telemetry.lastConnectedAtMs != null)
+                DiagnosticRow("Last Disconnection", fmtTs(telemetry.lastDisconnectedAtMs), telemetry.lastDisconnectedAtMs == null)
+                DiagnosticRow("Reconnect Count", telemetry.reconnectCount.toString(), true)
+            }
+
+            HudCard {
+                Text("EVENT & ERROR TELEMETRY (SANITIZED)", style = MaterialTheme.typography.labelMedium)
+                Spacer(Modifier.height(6.dp))
+                DiagnosticRow("Last Received Event", "${telemetry.lastEventTypeName} @ ${fmtTs(telemetry.lastEventAtMs)}", telemetry.lastEventAtMs != null)
+                DiagnosticRow("Last Event Package", telemetry.lastEventPackage, true)
+                DiagnosticRow("Total Events Processed", telemetry.totalEventsProcessed.toString(), true)
+                DiagnosticRow("Last Exception / Error", telemetry.lastError ?: "None", telemetry.lastError == null)
+                DiagnosticRow("Android Version", report.androidVersionLabel, true)
+                DiagnosticRow("Device Manufacturer & Model", report.deviceLabel, true)
+            }
+
+            HudCard {
+                Text("TROUBLESHOOTING STEPS", style = MaterialTheme.typography.labelMedium)
+                Spacer(Modifier.height(6.dp))
+                report.recommendedSteps.forEach { step ->
+                    Text("• $step", fontSize = 12.sp, modifier = Modifier.padding(vertical = 2.dp))
+                }
+                Spacer(Modifier.height(4.dp))
+                Text("Privacy Guarantee: Exported diagnostic logs never contain API keys, passwords, OTPs, or screen text.", fontSize = 11.sp, color = JarvisColors.EmeraldOk)
+            }
+        }
+    }
+
+    exportedPreview?.let { text ->
+        AlertDialog(
+            onDismissRequest = { exportedPreview = null },
+            title = { Text("Sanitized Diagnostic Export") },
+            text = {
+                Text(text, fontFamily = FontFamily.Monospace, fontSize = 11.sp, modifier = Modifier.verticalScroll(rememberScrollState()))
+            },
+            confirmButton = { Button(onClick = { exportedPreview = null }) { Text("Close") } }
+        )
+    }
+}
+
+@Composable
+private fun DiagnosticRow(label: String, value: String, ok: Boolean) {
+    Row(
+        modifier = Modifier.fillMaxWidth().padding(vertical = 3.dp),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text(label, fontSize = 12.sp, color = JarvisColors.TextSecondary, modifier = Modifier.weight(1f))
+        Text(
+            value,
+            fontSize = 11.sp,
+            fontFamily = FontFamily.Monospace,
+            fontWeight = FontWeight.Bold,
+            color = if (ok) JarvisColors.SoftCyan else JarvisColors.AmberWarn
+        )
     }
 }
 

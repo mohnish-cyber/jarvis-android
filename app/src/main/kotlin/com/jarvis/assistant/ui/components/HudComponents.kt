@@ -223,24 +223,33 @@ fun HudCard(
 @Composable
 fun OfflineOnlineBadge(isOffline: Boolean, label: String? = null) {
     val color = if (isOffline) JarvisColors.EmeraldOk else JarvisColors.ElectricBlue
-    val text = label ?: if (isOffline) "OFFLINE LOCAL" else "ONLINE"
+    val text = label ?: if (isOffline) "OFFLINE" else "ONLINE"
     Surface(
         shape = RoundedCornerShape(999.dp),
         color = color.copy(alpha = 0.14f),
         border = BorderStroke(1.dp, color.copy(alpha = 0.6f))
     ) {
         Row(
-            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+            modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             Icon(
                 imageVector = if (isOffline) Icons.Default.CloudOff else Icons.Default.Cloud,
                 contentDescription = null,
                 tint = color,
-                modifier = Modifier.size(12.dp)
+                modifier = Modifier.size(11.dp)
             )
             Spacer(Modifier.width(4.dp))
-            Text(text, color = color, fontSize = 10.sp, fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Bold)
+            Text(
+                text = text,
+                color = color,
+                fontSize = 10.sp,
+                fontFamily = FontFamily.Monospace,
+                fontWeight = FontWeight.Bold,
+                maxLines = 1,
+                softWrap = false,
+                overflow = androidx.compose.ui.text.style.TextOverflow.Clip
+            )
         }
     }
 }
@@ -250,16 +259,18 @@ fun EmergencyStopButton(onEmergencyStop: () -> Unit, compact: Boolean = false) {
     Button(
         onClick = onEmergencyStop,
         colors = ButtonDefaults.buttonColors(containerColor = JarvisColors.CrimsonDanger, contentColor = Color.White),
-        shape = RoundedCornerShape(12.dp),
-        contentPadding = if (compact) PaddingValues(horizontal = 10.dp, vertical = 6.dp) else PaddingValues(horizontal = 16.dp, vertical = 10.dp)
+        shape = RoundedCornerShape(10.dp),
+        contentPadding = if (compact) PaddingValues(horizontal = 8.dp, vertical = 5.dp) else PaddingValues(horizontal = 14.dp, vertical = 9.dp)
     ) {
-        Icon(Icons.Default.StopCircle, contentDescription = "Emergency Stop", modifier = Modifier.size(18.dp))
-        Spacer(Modifier.width(6.dp))
+        Icon(Icons.Default.StopCircle, contentDescription = "Emergency Stop", modifier = Modifier.size(16.dp))
+        Spacer(Modifier.width(4.dp))
         Text(
             text = if (compact) "STOP" else "EMERGENCY STOP",
             fontWeight = FontWeight.Bold,
             fontFamily = FontFamily.Monospace,
-            fontSize = 12.sp
+            fontSize = 11.sp,
+            maxLines = 1,
+            softWrap = false
         )
     }
 }
@@ -291,16 +302,30 @@ fun HudScreenScaffold(
                     }
                 },
                 title = {
-                    Column {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Text(title, style = MaterialTheme.typography.titleMedium, color = JarvisColors.NeonCyan)
+                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text(
+                            text = title,
+                            style = MaterialTheme.typography.titleMedium,
+                            color = JarvisColors.NeonCyan,
+                            maxLines = 1,
+                            overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
+                        )
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
                             if (isOfflineFeature != null) {
-                                Spacer(Modifier.width(8.dp))
                                 OfflineOnlineBadge(isOffline = isOfflineFeature)
                             }
-                        }
-                        if (!subtitle.isNullOrBlank()) {
-                            Text(subtitle, fontSize = 11.sp, color = JarvisColors.TextSecondary)
+                            if (!subtitle.isNullOrBlank()) {
+                                Text(
+                                    text = subtitle,
+                                    fontSize = 11.sp,
+                                    color = JarvisColors.TextSecondary,
+                                    maxLines = 1,
+                                    overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
+                                )
+                            }
                         }
                     }
                 },

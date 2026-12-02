@@ -257,45 +257,76 @@ class ProviderConfigRepository(
     private val db: JarvisDatabase,
     private val crypto: SecureCredentialStore
 ) {
+    private val verifiedProviders = java.util.concurrent.ConcurrentHashMap<ProviderType, Boolean>()
+    private val discoveredModelsMap = java.util.concurrent.ConcurrentHashMap<ProviderType, List<String>>()
+
+    fun markConnectionVerified(type: ProviderType, connected: Boolean) {
+        verifiedProviders[type] = connected
+    }
+
+    fun cacheDiscoveredModels(type: ProviderType, models: List<String>) {
+        discoveredModelsMap[type] = models
+    }
+
+    private fun computeConnectionState(type: ProviderType, row: ProviderConfigEntity?, hasKey: Boolean): ProviderConnectionState {
+        if (type.isLocal) {
+            return if (row?.lastError != null) ProviderConnectionState.ERROR else ProviderConnectionState.CONFIGURED_UNTESTED
+        }
+        val configured = hasKey || type == ProviderType.REMOTE_OLLAMA || type == ProviderType.CUSTOM_ENDPOINT
+        if (!configured) return ProviderConnectionState.NOT_CONFIGURED
+        if (verifiedProviders[type] == true) return ProviderConnectionState.CONNECTED
+        if (!row?.lastError.isNullOrBlank()) return ProviderConnectionState.ERROR
+        if ((row?.totalRequests ?: 0L) > 0L && row?.lastError == null) return ProviderConnectionState.CONNECTED
+        return ProviderConnectionState.CONFIGURED_UNTESTED
+    }
+
     fun observeAll(): Flow<List<AiProviderConfig>> =
         db.providerConfigDao().observeAll().map { rows ->
             val byType = rows.associateBy { it.providerType }
             ProviderType.entries.map { type ->
                 val row = byType[type.name]
+                val hasKey = crypto.hasApiKey(type)
                 AiProviderConfig(
                     providerType = type,
                     enabled = row?.enabled ?: type.isLocal,
                     baseUrl = row?.baseUrl ?: type.defaultBaseUrl,
                     modelName = row?.modelName ?: type.defaultModel,
-                    hasApiKey = crypto.hasApiKey(type),
+                    hasApiKey = hasKey,
                     monthlySpendingLimitUsd = row?.monthlySpendingLimitUsd ?: 0.0,
                     estimatedSpentUsd = row?.estimatedSpentUsd ?: 0.0,
                     totalRequests = row?.totalRequests ?: 0L,
                     totalTokens = row?.totalTokens ?: 0L,
-                    lastError = row?.lastError
+                    lastError = row?.lastError,
+                    connectionState = computeConnectionState(type, row, hasKey),
+                    discoveredModels = discoveredModelsMap[type].orEmpty()
                 )
             }
         }
 
     suspend fun getConfig(type: ProviderType): AiProviderConfig {
         val row = db.providerConfigDao().getByType(type.name)
+        val hasKey = crypto.hasApiKey(type)
         return AiProviderConfig(
             providerType = type,
             enabled = row?.enabled ?: type.isLocal,
             baseUrl = row?.baseUrl ?: type.defaultBaseUrl,
             modelName = row?.modelName ?: type.defaultModel,
-            hasApiKey = crypto.hasApiKey(type),
+            hasApiKey = hasKey,
             monthlySpendingLimitUsd = row?.monthlySpendingLimitUsd ?: 0.0,
             estimatedSpentUsd = row?.estimatedSpentUsd ?: 0.0,
             totalRequests = row?.totalRequests ?: 0L,
             totalTokens = row?.totalTokens ?: 0L,
-            lastError = row?.lastError
+            lastError = row?.lastError,
+            connectionState = computeConnectionState(type, row, hasKey),
+            discoveredModels = discoveredModelsMap[type].orEmpty()
         )
     }
 
     suspend fun saveConfig(config: AiProviderConfig, newApiKey: String? = null) {
         if (newApiKey != null) {
             crypto.saveApiKey(config.providerType, newApiKey)
+            // Reset verified flag when key changes until explicitly tested or used successfully
+            verifiedProviders.remove(config.providerType)
         }
         db.providerConfigDao().upsert(
             ProviderConfigEntity(
@@ -313,6 +344,7 @@ class ProviderConfigRepository(
     }
 
     suspend fun recordUsage(type: ProviderType, tokens: Long, estimatedCostUsd: Double, error: String? = null) {
+        verifiedProviders[type] = (error == null)
         val current = getConfig(type)
         saveConfig(
             current.copy(

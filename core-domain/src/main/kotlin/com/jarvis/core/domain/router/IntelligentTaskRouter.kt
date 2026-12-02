@@ -80,8 +80,13 @@ object IntelligentTaskRouter {
             )
         }
 
-        // 2. Screen Understanding commands
-        if (listOf("what is on my screen", "what's on my screen", "explain this error", "find the ", "summarize this page", "read my screen", "screen par kya hai").any { lower.contains(it) }) {
+        // 2. Screen Understanding commands (EN / HI / MR)
+        if (listOf(
+                "what is on my screen", "what's on my screen", "explain this error",
+                "find the ", "summarize this page", "read my screen",
+                "screen par kya hai", "स्क्रीन पर क्या है", "स्क्रीनवर काय आहे"
+            ).any { lower.contains(it) }
+        ) {
             return RouteDecision(
                 target = RouteTarget.SCREEN_VISION,
                 agentRole = AgentRole.SCREEN_UNDERSTANDING,
@@ -93,9 +98,12 @@ object IntelligentTaskRouter {
             )
         }
 
-        // 3. Memory commands
-        if (lower.startsWith("remember ") || lower.contains("jarvis, remember") || lower.contains("yaad rakh")) {
-            val payload = text.replace(Regex("""(?i)^(jarvis[,\s]*)?(please\s+)?(remember\s+(this[:,\s]*)?|yaad rakhna?\s*)"""), "").trim()
+        // 3. Memory commands (EN / HI / MR / Hinglish)
+        if (lower.startsWith("remember ") || lower.contains("jarvis, remember") ||
+            lower.contains("yaad rakh") || lower.contains("याद रख") ||
+            lower.contains("लक्षात ठेव") || lower.contains("lakshat thev")
+        ) {
+            val extracted = com.jarvis.core.domain.memory.MemoryExtractor.extract(text)
             return RouteDecision(
                 target = RouteTarget.MEMORY_ENGINE,
                 agentRole = AgentRole.MEMORY,
@@ -103,10 +111,17 @@ object IntelligentTaskRouter {
                 requiresNetwork = false,
                 containsSensitiveContent = sensitive,
                 matchedToolName = "save_memory",
-                extractedArgs = mapOf("content" to payload.ifBlank { text })
+                extractedArgs = mapOf(
+                    "content" to extracted.content,
+                    "title" to extracted.title,
+                    "category" to extracted.category.name
+                )
             )
         }
-        if (lower.contains("what do you remember") || lower.contains("what was i working on") || lower.contains("recall ") || lower.contains("mere baare mein kya yaad")) {
+        if (lower.contains("what do you remember") || lower.contains("what was i working on") ||
+            lower.contains("recall ") || lower.contains("mere baare mein kya yaad") ||
+            lower.contains("माझ्याबद्दल काय लक्षात")
+        ) {
             return RouteDecision(
                 target = RouteTarget.MEMORY_ENGINE,
                 agentRole = AgentRole.MEMORY,
@@ -116,8 +131,8 @@ object IntelligentTaskRouter {
                 extractedArgs = mapOf("query" to text)
             )
         }
-        if (lower.startsWith("forget ") || lower.contains("forget that") || lower.contains("bhool ja")) {
-            val payload = text.replace(Regex("""(?i)^(jarvis[,\s]*)?(forget\s+(that|about)?\s*)"""), "").trim()
+        if (lower.startsWith("forget ") || lower.contains("forget that") || lower.contains("bhool ja") || lower.contains("विसर")) {
+            val payload = text.replace(Regex("""(?i)^(jarvis[,\s]*)?(forget\s+(that|about)?\s*|विसर\s*)"""), "").trim()
             return RouteDecision(
                 target = RouteTarget.MEMORY_ENGINE,
                 agentRole = AgentRole.MEMORY,
@@ -234,12 +249,12 @@ object IntelligentTaskRouter {
 
     private fun detectDeterministicDeviceCommand(raw: String, lower: String): Pair<String, Map<String, String>>? {
         // Flashlight
-        if (lower.contains("flashlight") || lower.contains("torch")) {
-            val state = if (lower.contains("off") || lower.contains("band")) "off" else "on"
+        if (lower.contains("flashlight") || lower.contains("torch") || lower.contains("फ्लॅशलाइट")) {
+            val state = if (lower.contains("off") || lower.contains("band") || lower.contains("बंद")) "off" else "on"
             return "toggle_flashlight" to mapOf("state" to state)
         }
         // Battery / Storage / Device Info
-        if (lower.contains("battery") || lower.contains("charge level")) {
+        if (lower.contains("battery") || lower.contains("charge level") || lower.contains("बॅटरी") || lower.contains("बैटरी")) {
             return "read_device_status" to mapOf("metric" to "battery")
         }
         if (lower.contains("storage") || lower.contains("free space")) {

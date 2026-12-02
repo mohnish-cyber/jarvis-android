@@ -84,9 +84,10 @@
         </activity>
 
         <!-- Accessibility Service for Device Automation, Screen Understanding & Visible Watch Mode -->
+        <!-- Must be exported="true" AND guarded by BIND_ACCESSIBILITY_SERVICE so system_server can bind on Android 12-16 -->
         <service
             android:name=".automation.JarvisAccessibilityService"
-            android:exported="false"
+            android:exported="true"
             android:label="@string/accessibility_service_label"
             android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE">
             <intent-filter>
@@ -98,9 +99,10 @@
         </service>
 
         <!-- Notification Access Service (Opt-in only after explicit Android Settings grant) -->
+        <!-- Must be exported="true" AND guarded by BIND_NOTIFICATION_LISTENER_SERVICE so system_server can bind -->
         <service
             android:name=".device.JarvisNotificationListenerService"
-            android:exported="false"
+            android:exported="true"
             android:label="@string/notification_service_label"
             android:permission="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE">
             <intent-filter>

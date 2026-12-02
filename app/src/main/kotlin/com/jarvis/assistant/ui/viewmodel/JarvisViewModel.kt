@@ -90,6 +90,7 @@ class JarvisViewModel(application: Application) : AndroidViewModel(application) 
         .stateIn(viewModelScope, SharingStarted.Lazily, emptyList())
 
     val accessibilityConnected: StateFlow<Boolean> = JarvisAccessibilityService.isConnected
+    val accessibilityTelemetry = JarvisAccessibilityService.diagnostics
     val latestScreenSnapshot: StateFlow<ScreenSnapshot> = JarvisAccessibilityService.latestSnapshot
     val activeNotifications = JarvisNotificationListenerService.notifications
 
@@ -98,6 +99,9 @@ class JarvisViewModel(application: Application) : AndroidViewModel(application) 
 
     private val _permissions = MutableStateFlow(PermissionInspector.inspect(application))
     val permissions: StateFlow<PermissionStatusSnapshot> = _permissions.asStateFlow()
+
+    private val _accessibilityHealth = MutableStateFlow(PermissionInspector.evaluateAccessibilityHealth(application))
+    val accessibilityHealth: StateFlow<com.jarvis.assistant.system.AccessibilityHealthReport> = _accessibilityHealth.asStateFlow()
 
     private val _installedApps = MutableStateFlow<List<InstalledAppInfo>>(emptyList())
     val installedApps: StateFlow<List<InstalledAppInfo>> = _installedApps.asStateFlow()
@@ -116,15 +120,72 @@ class JarvisViewModel(application: Application) : AndroidViewModel(application) 
 
     init {
         refreshSystemStatus()
+        // Keep health report live whenever AccessibilityService connects, disconnects, or receives events
+        viewModelScope.launch {
+            JarvisAccessibilityService.diagnostics.collect {
+                _accessibilityHealth.value = PermissionInspector.evaluateAccessibilityHealth(app)
+                _permissions.value = PermissionInspector.inspect(app)
+            }
+        }
     }
 
     fun refreshSystemStatus() {
         viewModelScope.launch(Dispatchers.IO) {
             _hardware.value = HardwareInspector.inspect(app)
             _permissions.value = PermissionInspector.inspect(app)
+            _accessibilityHealth.value = PermissionInspector.evaluateAccessibilityHealth(app)
             if (_installedApps.value.isEmpty()) {
                 _installedApps.value = container.deviceController.listLaunchableApps()
             }
+        }
+    }
+
+    fun buildSanitizedAccessibilityExport(): String = PermissionInspector.buildSanitizedDiagnosticExport(app)
+
+    fun discoverProviderModels(type: ProviderType) {
+        viewModelScope.launch {
+            val res = container.aiBrain.discoverModels(type)
+            showNotice(
+                res.fold(
+                    onSuccess = { models ->
+                        if (models.isEmpty()) "Connected to ${type.displayName}, but no chat models were returned."
+                        else "Discovered ${models.size} active model(s) for ${type.displayName}."
+                    },
+                    onFailure = { err -> err.localizedMessage ?: "Model discovery failed." }
+                )
+            )
+        }
+    }
+
+    fun createSampleCalculatorWorkflow() {
+        viewModelScope.launch {
+            val calcPkg = _installedApps.value.firstOrNull {
+                it.label.contains("calculator", ignoreCase = true) || it.packageName.contains("calculator", ignoreCase = true)
+            }?.packageName ?: "com.google.android.calculator"
+            val wf = WorkflowDefinition(
+                id = "wf_calc_verify",
+                schemaVersion = 1,
+                revision = 1,
+                name = "Calculator 7 + 5 Verification",
+                description = "End-to-end Accessibility verification workflow: opens Calculator and computes 7 + 5 = 12.",
+                triggerPhrase = "calculator verification",
+                involvedPackages = listOf(calcPkg),
+                requiredPermissions = listOf("ACCESSIBILITY"),
+                initialConditions = listOf("Device unlocked", "JARVIS Accessibility Service connected"),
+                steps = listOf(
+                    WorkflowStep(0, WorkflowActionType.OPEN_APP, targetPackage = calcPkg, expectedResult = "Calculator opened"),
+                    WorkflowStep(1, WorkflowActionType.WAIT, timeoutMs = 1200L, expectedResult = "Calculator UI ready"),
+                    WorkflowStep(2, WorkflowActionType.TAP_ELEMENT, targetPackage = calcPkg, semanticSelector = SemanticSelector(text = "7"), ocrSelector = "7", expectedResult = "Tapped 7"),
+                    WorkflowStep(3, WorkflowActionType.TAP_ELEMENT, targetPackage = calcPkg, semanticSelector = SemanticSelector(text = "+", contentDescription = "plus"), ocrSelector = "+", expectedResult = "Tapped plus"),
+                    WorkflowStep(4, WorkflowActionType.TAP_ELEMENT, targetPackage = calcPkg, semanticSelector = SemanticSelector(text = "5"), ocrSelector = "5", expectedResult = "Tapped 5"),
+                    WorkflowStep(5, WorkflowActionType.TAP_ELEMENT, targetPackage = calcPkg, semanticSelector = SemanticSelector(text = "=", contentDescription = "equals"), ocrSelector = "=", expectedResult = "Result 12 displayed")
+                ),
+                successConditions = listOf("Calculator displays 12"),
+                estimatedDurationSec = 8,
+                highestRisk = RiskLevel.LOW
+            )
+            container.workflowRepo.save(wf, "Created Calculator end-to-end verification workflow")
+            showNotice("Added '${wf.name}' (${wf.steps.size} steps) to Workflow Library.")
         }
     }
 

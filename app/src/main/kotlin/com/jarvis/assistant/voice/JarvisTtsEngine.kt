@@ -82,10 +82,14 @@ class JarvisTtsEngine(context: Context) {
         engine.setSpeechRate(speechRate.coerceIn(0.5f, 2.0f))
         engine.setPitch(pitch.coerceIn(0.5f, 2.0f))
 
-        val clean = text
-            .replace(Regex("""[*#`_]"""), "")
-            .replace(Regex("""https?://\S+"""), "link")
-            .take(1500)
+        val sanitized = com.jarvis.core.domain.ai.FriendlyErrorFormatter.sanitizeForSpeech(text)
+        val clean = if (sanitized.length <= 2400) {
+            sanitized
+        } else {
+            val cut = sanitized.take(2400)
+            cut.substringBeforeLast('.', cut)
+        }
+        if (clean.isBlank()) return
 
         val utteranceId = UUID.randomUUID().toString()
         val params = Bundle()
